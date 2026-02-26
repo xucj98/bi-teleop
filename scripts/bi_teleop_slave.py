@@ -41,8 +41,8 @@ class BiTeleopSlave:
         self._port = port
 
         self._lock = threading.Lock()
-        self._master_pose_left = [0.] * 7
-        self._master_pose_right = [0.] * 7
+        self._master_pose_left = None
+        self._master_pose_right = None
         self._slave_joint_left = [0.] * 7
         self._slave_joint_right = [0.] * 7
         self._running_mode = 1
@@ -159,13 +159,22 @@ class BiTeleopSlave:
                         "joint_right": slave_joint_right.joint_pos,
                     }
                     self._send_message(MSG_JOINT, payload)
+                # 清空位姿数据，等待 Master 发送新数据
+                with self._lock:
+                    self._master_pose_left = None
+                    self._master_pose_right = None
                 self._take_over_time = time.time()
             if mode == 2 and time.time() - self._take_over_time > 4.0:
                 with self._lock:
                     master_pose_left = self._master_pose_left
                     master_pose_right = self._master_pose_right
-                self._slave_pose_cmd_left_pub.publish(_to_pos_cmd(master_pose_left))
-                self._slave_pose_cmd_right_pub.publish(_to_pos_cmd(master_pose_right))
+                
+                # 安全检查：确保收到了有效的位姿数据
+                if master_pose_left is not None and master_pose_right is not None:
+                    self._slave_pose_cmd_left_pub.publish(_to_pos_cmd(master_pose_left))
+                    self._slave_pose_cmd_right_pub.publish(_to_pos_cmd(master_pose_right))
+                else:
+                    rospy.logwarn_throttle(1.0, "Master pose not received, skipping control command")
             last_mode = mode
             rate.sleep()
 
